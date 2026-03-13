@@ -19,7 +19,10 @@ from nerfstudio.field_components.encodings import NeRFEncoding, SHEncoding
 
 from unmixnerf.utils.spec_to_rgb import ColourSystem
 import numpy as np
-import tinycudann as tcnn
+try:
+    import tinycudann as tcnn
+except ImportError:
+    tcnn = None
 
 
 from nerfstudio.data.scene_box import SceneBox

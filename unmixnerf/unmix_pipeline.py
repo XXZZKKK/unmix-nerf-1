@@ -28,6 +28,7 @@ from unmixnerf.data.unmix_datamanager import unmixDataManagerConfig
 from unmixnerf.unmix_model import unmixModel, unmixConfig
 
 import torch
+import gc
 import wandb
 
 
@@ -152,6 +153,76 @@ class unmixPipeline(VanillaPipeline):
             self.train()
         return metrics_dict, images_dict
 
+
+    @profiler.time_function
+    def get_average_image_metrics(
+        self,
+        data_loader,
+        image_prefix: str,
+        step=None,
+        output_path=None,
+        get_std: bool = False,
+    ):
+        """Memory-efficient version: explicitly free batch/outputs each iteration."""
+        from time import time
+        from pathlib import Path
+        from rich.progress import Progress, TextColumn, BarColumn, TimeElapsedColumn, MofNCompleteColumn
+        import torchvision.utils as vutils
+
+        self.eval()
+        metrics_dict_list = []
+        num_images = len(data_loader)
+        if output_path is not None:
+            Path(output_path).mkdir(exist_ok=True, parents=True)
+        with Progress(
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TimeElapsedColumn(),
+            MofNCompleteColumn(),
+            transient=True,
+        ) as progress:
+            task = progress.add_task("[green]Evaluating all images...", total=num_images)
+            idx = 0
+            for camera, batch in data_loader:
+                inner_start = time()
+                with torch.no_grad(), torch.autocast(device_type="cuda", enabled=True):
+                    outputs = self.model.get_outputs_for_camera(camera=camera)
+                height, width = camera.height, camera.width
+                num_rays = height * width
+                metrics_dict, image_dict = self.model.get_image_metrics_and_images(outputs, batch)
+                if output_path is not None:
+                    for key in image_dict.keys():
+                        image = image_dict[key]
+                        vutils.save_image(
+                            image.permute(2, 0, 1).cpu(), Path(output_path) / f"{image_prefix}_{key}_{idx:04d}.png"
+                        )
+                assert "num_rays_per_sec" not in metrics_dict
+                metrics_dict["num_rays_per_sec"] = (num_rays / (time() - inner_start)).item()
+                fps_str = "fps"
+                assert fps_str not in metrics_dict
+                metrics_dict[fps_str] = (metrics_dict["num_rays_per_sec"] / (height * width)).item()
+                metrics_dict_list.append(metrics_dict)
+                progress.advance(task)
+                idx += 1
+                # --- Free memory between eval images ---
+                del outputs, batch, camera, image_dict, metrics_dict
+                gc.collect()
+                torch.cuda.empty_cache()
+
+        metrics_dict = {}
+        for key in metrics_dict_list[0].keys():
+            if get_std:
+                key_std, key_mean = torch.std_mean(
+                    torch.tensor([m[key] for m in metrics_dict_list])
+                )
+                metrics_dict[key] = float(key_mean)
+                metrics_dict[f"{key}_std"] = float(key_std)
+            else:
+                metrics_dict[key] = float(
+                    torch.mean(torch.tensor([m[key] for m in metrics_dict_list]))
+                )
+        self.train()
+        return metrics_dict
 
     def load_pipeline(self, loaded_state: Dict[str, Any], step: int) -> None:
         """Load the checkpoint from the given path

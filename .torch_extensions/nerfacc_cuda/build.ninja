@@ -1,0 +1,36 @@
+ninja_required_version = 1.3
+cxx = cl
+nvcc = G:\anaconda_Envs\nerfstudio\bin\nvcc
+
+cflags = -DTORCH_EXTENSION_NAME=nerfacc_cuda -DTORCH_API_INCLUDE_EXTENSION_H -IG:\anaconda_Envs\nerfstudio\lib\site-packages\torch\include -IG:\anaconda_Envs\nerfstudio\lib\site-packages\torch\include\torch\csrc\api\include -IG:\anaconda_Envs\nerfstudio\lib\site-packages\torch\include\TH -IG:\anaconda_Envs\nerfstudio\lib\site-packages\torch\include\THC -IG:\anaconda_Envs\nerfstudio\include -IG:\anaconda_Envs\nerfstudio\Include -D_GLIBCXX_USE_CXX11_ABI=0 /MD /wd4819 /wd4251 /wd4244 /wd4267 /wd4275 /wd4018 /wd4190 /wd4624 /wd4067 /wd4068 /EHsc /std:c++17 -O3
+post_cflags = 
+cuda_cflags = -Xcudafe --diag_suppress=dll_interface_conflict_dllexport_assumed -Xcudafe --diag_suppress=dll_interface_conflict_none_assumed -Xcudafe --diag_suppress=field_without_dll_interface -Xcudafe --diag_suppress=base_class_has_different_dll_interface -Xcompiler /EHsc -Xcompiler /wd4068 -Xcompiler /wd4067 -Xcompiler /wd4624 -Xcompiler /wd4190 -Xcompiler /wd4018 -Xcompiler /wd4275 -Xcompiler /wd4267 -Xcompiler /wd4244 -Xcompiler /wd4251 -Xcompiler /wd4819 -Xcompiler /MD -DTORCH_EXTENSION_NAME=nerfacc_cuda -DTORCH_API_INCLUDE_EXTENSION_H -IG:\anaconda_Envs\nerfstudio\lib\site-packages\torch\include -IG:\anaconda_Envs\nerfstudio\lib\site-packages\torch\include\torch\csrc\api\include -IG:\anaconda_Envs\nerfstudio\lib\site-packages\torch\include\TH -IG:\anaconda_Envs\nerfstudio\lib\site-packages\torch\include\THC -IG:\anaconda_Envs\nerfstudio\include -IG:\anaconda_Envs\nerfstudio\Include -D_GLIBCXX_USE_CXX11_ABI=0 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr -gencode=arch=compute_86,code=compute_86 -gencode=arch=compute_86,code=sm_86 -std=c++17 -O3
+cuda_post_cflags = 
+cuda_dlink_post_cflags = 
+ldflags = /DLL c10.lib c10_cuda.lib torch_cpu.lib torch_cuda.lib -INCLUDE:?warp_size@cuda@at@@YAHXZ torch.lib /LIBPATH:G:\anaconda_Envs\nerfstudio\lib\site-packages\torch\lib torch_python.lib /LIBPATH:G:\anaconda_Envs\nerfstudio\libs /LIBPATH:G:\anaconda_Envs\nerfstudio\lib\x64 cudart.lib
+
+rule compile
+  command = cl /showIncludes $cflags -c $in /Fo$out $post_cflags
+  deps = msvc
+
+rule cuda_compile
+  depfile = $out.d
+  deps = gcc
+  command = $nvcc --generate-dependencies-with-compile --dependency-output $out.d $cuda_cflags -c $in -o $out $cuda_post_cflags
+
+
+
+rule link
+  command = "C$:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.38.33130\bin\Hostx64\x64/link.exe" $in /nologo $ldflags /out:$out
+
+build camera.cuda.o: cuda_compile G$:\anaconda_Envs\nerfstudio\lib\site-packages\nerfacc\cuda\csrc\camera.cu
+build grid.cuda.o: cuda_compile G$:\anaconda_Envs\nerfstudio\lib\site-packages\nerfacc\cuda\csrc\grid.cu
+build pdf.cuda.o: cuda_compile G$:\anaconda_Envs\nerfstudio\lib\site-packages\nerfacc\cuda\csrc\pdf.cu
+build scan.cuda.o: cuda_compile G$:\anaconda_Envs\nerfstudio\lib\site-packages\nerfacc\cuda\csrc\scan.cu
+build nerfacc.o: compile G$:\anaconda_Envs\nerfstudio\lib\site-packages\nerfacc\cuda\csrc\nerfacc.cpp
+
+
+
+build nerfacc_cuda.pyd: link camera.cuda.o grid.cuda.o pdf.cuda.o scan.cuda.o nerfacc.o
+
+default nerfacc_cuda.pyd

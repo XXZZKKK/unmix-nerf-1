@@ -34,20 +34,22 @@ from unmixnerf.data.utils.hs_dataloader import HyperspectralDataset
 unmix_method = MethodSpecification(
     config=TrainerConfig(
         method_name="unmixnerf",
-        steps_per_eval_batch=500,
+        steps_per_eval_batch=1000,
         steps_per_save=2000,
-        max_num_iterations=30000,
+        max_num_iterations=20000,
+        steps_per_eval_all_images=0,  # disable full-image eval (very memory-intensive with HS data)
         mixed_precision=True,
-        save_only_latest_checkpoint=False,
+        save_only_latest_checkpoint=True,
         pipeline=unmixPipelineConfig(
             datamanager=unmixDataManagerConfig(
                 _target=unmixDataManager[HyperspectralDataset],
                 dataparser=unmixDataParserConfig(),
-                train_num_rays_per_batch=9216*4,
+                train_num_rays_per_batch=36864,
                 eval_num_rays_per_batch=4096,
+                images_on_gpu=False,
             ),
             model=unmixConfig(
-                eval_num_rays_per_chunk=512,
+                eval_num_rays_per_chunk=256,
                 #grid_levels=1,
                 #alpha_thre=0.0,
                 #cone_angle=0.0,
@@ -59,7 +61,7 @@ unmix_method = MethodSpecification(
         optimizers={
             "fields": {
                 "optimizer": AdamOptimizerConfig(lr=2e-2, eps=1e-15),
-                "scheduler": ExponentialDecaySchedulerConfig(lr_final=0.00001, max_steps=30000),
+                "scheduler": ExponentialDecaySchedulerConfig(lr_final=0.00001, max_steps=5000),
             },
         }, 
         viewer=ViewerConfig(num_rays_per_chunk=1 << 12),

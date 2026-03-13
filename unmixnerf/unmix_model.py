@@ -56,17 +56,17 @@ class unmixConfig(InstantNGPModelConfig):
     """Whether to create a scene collider to filter rays."""
     collider_params: Optional[Dict[str, float]] = to_immutable_dict({"near_plane": 2.0, "far_plane": 6.0}) #None
     """Instant NGP doesn't use a collider."""
-    grid_resolution: Union[int, List[int]] = 128 # 128
+    grid_resolution: Union[int, List[int]] = 64 # 128 -> 64 for VRAM saving
     """Resolution of the grid used for the field."""
-    grid_levels: int = 4 # 4
+    grid_levels: int = 2 # 4 -> 2 for VRAM saving
     """Levels of the grid used for the field."""
-    max_res: int = 2048
+    max_res: int = 1024
     """Maximum resolution of the hashmap for the base mlp."""
-    log2_hashmap_size: int = 19
+    log2_hashmap_size: int = 17
     """Size of the hashmap for the base mlp"""
     alpha_thre: float = 0.01
     """Threshold for opacity skipping."""
-    cone_angle: float = 0.004
+    cone_angle: float = 0.008
     """Should be set to 0.0 for blender scenes but 1./256 for real scenes."""
     render_step_size: Optional[float] = None
     """Minimum step size for rendering."""
@@ -360,12 +360,12 @@ class unmixModel(NGPModel):
         gt_rgb = batch["image"].to(self.device)
         gt_rgb = self.renderer_rgb.blend_background(gt_rgb)
 
-        predicted_rgb = outputs["rgb"]
+        predicted_rgb = outputs["rgb"].to(self.device)
 
-        acc = colormaps.apply_colormap(outputs["accumulation"])
+        acc = colormaps.apply_colormap(outputs["accumulation"].to(self.device))
         depth = colormaps.apply_depth_colormap(
-            outputs["depth"],
-            accumulation=outputs["accumulation"],
+            outputs["depth"].to(self.device),
+            accumulation=outputs["accumulation"].to(self.device),
         )
 
         combined_rgb = torch.cat([gt_rgb, predicted_rgb], dim=1)
@@ -386,7 +386,7 @@ class unmixModel(NGPModel):
         if "spectral" in self.config.method:
             gt_spectral = batch["hs_image"].to(self.device)
             gt_spectral = torch.moveaxis(gt_spectral, -1, 0)[None, ...]
-            predicted_spectral = outputs["spectral"]
+            predicted_spectral = outputs["spectral"].to(self.device)
             predicted_spectral = torch.moveaxis(predicted_spectral, -1, 0)[None, ...]
             psnr_spectral = self.psnr(gt_spectral, predicted_spectral)
             ssim_spectral = self.ssim(gt_spectral, predicted_spectral)
@@ -479,7 +479,6 @@ class unmixModel(NGPModel):
         Args:
             camera_ray_bundle: ray bundle to calculate outputs over
         """
-        input_device = camera_ray_bundle.directions.device
         num_rays_per_chunk = self.config.eval_num_rays_per_chunk
         image_height, image_width = camera_ray_bundle.origins.shape[:2]
         num_rays = len(camera_ray_bundle)
@@ -494,8 +493,10 @@ class unmixModel(NGPModel):
             for output_name, output in outputs.items():
                 if not isinstance(output, torch.Tensor):
                     continue
-                # move the chunk outputs from the model device back to the device of the inputs.
-                outputs_lists[output_name].append(output.to(input_device))
+                # move chunk outputs to CPU immediately to free GPU memory
+                outputs_lists[output_name].append(output.cpu())
+            del outputs, ray_bundle
+            torch.cuda.empty_cache()
         outputs = {}
         for output_name, outputs_list in outputs_lists.items():
             outputs[output_name] = torch.cat(outputs_list).view(image_height, image_width, -1)

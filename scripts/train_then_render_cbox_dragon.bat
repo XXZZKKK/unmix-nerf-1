@@ -25,7 +25,7 @@ echo   Data:       %DATA_PATH%
 echo ============================================
 
 "%NS_TRAIN_EXE%" unmixnerf ^
-  --steps_per_save 1000 ^
+  --steps_per_save 5000 ^
   --save_only_latest_checkpoint False ^
   --machine.seed 42 ^
   --log-gradients True ^
@@ -38,15 +38,19 @@ echo ============================================
   --pipeline.model.pred_dino False ^
   --pipeline.model.pred_specular True ^
   --pipeline.model.load_vca True ^
-  --pipeline.datamanager.images-on-gpu True ^
+  --pipeline.datamanager.images-on-gpu False ^
   --pipeline.model.implementation tcnn ^
   --pipeline.datamanager.patch-size 1 ^
-  --pipeline.datamanager.train-num-rays-per-batch 4096 ^
+  --pipeline.datamanager.train-num-rays-per-batch 6144 ^
   --pipeline.model.method rgb+spectral ^
   --output-dir "%PROJECT_ROOT%\outputs" ^
   --experiment-name "%EXPERIMENT_NAME%" ^
   --vis tensorboard ^
-  --viewer.websocket-port 7007 ^
+  --steps_per_eval_batch 30000 ^
+  --steps_per_eval_image 30000 ^
+  --steps_per_eval_all_images 30000 ^
+  --max-num-iterations 30000 ^
+  --optimizers.fields.scheduler.max-steps 30000 ^
   unmix-data-parser-config ^
   --data "%DATA_PATH%"
 
